@@ -358,8 +358,8 @@ class DanTheManGame:
             "e", "E", "0", "1", "2", "3", "4", "5", "6", "7",
         )
         for key in keys:
-            self.screen.onkeypress(self.press_key, key)
-            self.screen.onkeyrelease(self.release_key, key)
+            self.screen.onkeypress(lambda key=key: self.press_key(key), key)
+            self.screen.onkeyrelease(lambda key=key: self.release_key(key), key)
         self.screen.listen()
 
     def press_key(self, key):
