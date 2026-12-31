@@ -1,5 +1,6 @@
-"""Dan the Man - a side-view 2D pixel shooter."""
+"""Dan the Man - a side-view 2D military pixel shooter."""
 
+import math
 import random
 import turtle
 
@@ -13,28 +14,109 @@ CHARACTER_WIDTH = 24
 CHARACTER_HEIGHT = 44
 BULLET_SIZE = 8
 PLAYER_SPEED = 4
-BULLET_SPEED = 12
 JUMP_VELOCITY = 12
+JETPACK_THRUST = 5
 GRAVITY = 0.6
+MAX_FUEL = 100
 MAX_ENEMIES = 6
 START_HEALTH = 100
+START_COINS = 100
 ENEMY_DAMAGE = 20
+ENEMY_HEALTH = 30
+COIN_REWARD = 25
 
 SKY_COLOR = "#87ceeb"
 GROUND_COLOR = "#8b5a2b"
 GRASS_COLOR = "#4caf50"
 CLOUD_COLOR = "#ffffff"
-PLAYER_BODY_COLOR = "#2196f3"
-PLAYER_HEAD_COLOR = "#ffcc99"
 ENEMY_BODY_COLOR = "#f44336"
 ENEMY_HEAD_COLOR = "#ff8a80"
 CHARACTER_LEG_COLOR = "#263238"
+PIXEL_DARK = "#202020"
 BULLET_COLOR = "#ffeb3b"
 TEXT_COLOR = "#102030"
-STATUS_FONT = ("Courier", 20, "bold")
+STATUS_FONT = ("Courier", 18, "bold")
 INSTRUCTION_FONT = ("Courier", 14, "bold")
+SHOP_FONT = ("Courier", 16, "bold")
 GAME_OVER_FONT = ("Courier", 24, "bold")
 JUMP_KEYS = {"w", "Up", "space"}
+
+GUN_STATS = {
+    "pistol": {
+        "name": "Pistol",
+        "damage": 10,
+        "speed": 12,
+        "cooldown": 6,
+        "pellets": 1,
+        "spread": 0.0,
+        "color": "#546e7a",
+        "length": 30,
+    },
+    "smg": {
+        "name": "SMG",
+        "damage": 6,
+        "speed": 14,
+        "cooldown": 2,
+        "pellets": 1,
+        "spread": 0.0,
+        "color": "#ff9800",
+        "length": 34,
+    },
+    "rifle": {
+        "name": "Rifle",
+        "damage": 20,
+        "speed": 18,
+        "cooldown": 8,
+        "pellets": 1,
+        "spread": 0.0,
+        "color": "#4caf50",
+        "length": 42,
+    },
+    "shotgun": {
+        "name": "Shotgun",
+        "damage": 8,
+        "speed": 12,
+        "cooldown": 12,
+        "pellets": 5,
+        "spread": 0.12,
+        "color": "#f44336",
+        "length": 36,
+    },
+}
+
+COSTUMES = {
+    "soldier": {
+        "name": "Soldier",
+        "body": "#2196f3",
+        "head": "#ffcc99",
+        "legs": "#263238",
+        "vest": "#1565c0",
+    },
+    "ranger": {
+        "name": "Ranger",
+        "body": "#4caf50",
+        "head": "#ffcc99",
+        "legs": "#33691e",
+        "vest": "#2e7d32",
+    },
+    "commando": {
+        "name": "Commando",
+        "body": "#37474f",
+        "head": "#ffcc99",
+        "legs": "#212121",
+        "vest": "#111111",
+    },
+}
+
+SHOP_ITEMS = (
+    ("1", "gun", "smg", "SMG", 100),
+    ("2", "gun", "rifle", "Rifle", 250),
+    ("3", "gun", "shotgun", "Shotgun", 400),
+    ("4", "jetpack", "jetpack", "Jetpack", 300),
+    ("5", "fuel", "fuel", "Fuel refill", 50),
+    ("6", "costume", "ranger", "Ranger suit", 150),
+    ("7", "costume", "commando", "Commando suit", 300),
+)
 
 
 def rectangles_overlap(first, second):
@@ -52,7 +134,7 @@ class PixelCharacter:
     width = CHARACTER_WIDTH
     height = CHARACTER_HEIGHT
 
-    def __init__(self, x, feet_y, body_color, head_color):
+    def __init__(self, x, feet_y, body_color, head_color, leg_color, vest_color=None):
         self.x = x
         self.y = feet_y
         self.alive = True
@@ -61,9 +143,11 @@ class PixelCharacter:
         self.parts = []
         self.offsets = []
 
-        self.make_part(-6, 4, 8, CHARACTER_LEG_COLOR)
-        self.make_part(6, 4, 8, CHARACTER_LEG_COLOR)
+        self.make_part(-6, 4, 8, leg_color)
+        self.make_part(6, 4, 8, leg_color)
         self.make_part(0, 18, 20, body_color)
+        if vest_color is not None:
+            self.make_part(0, 18, 12, vest_color)
         self.make_part(0, 36, 16, head_color)
 
     def make_part(self, offset_x, offset_y, size, color):
@@ -99,18 +183,28 @@ class PixelCharacter:
 
 class Enemy(PixelCharacter):
     def __init__(self, x, feet_y):
-        super().__init__(x, feet_y, ENEMY_BODY_COLOR, ENEMY_HEAD_COLOR)
+        super().__init__(
+            x,
+            feet_y,
+            ENEMY_BODY_COLOR,
+            ENEMY_HEAD_COLOR,
+            CHARACTER_LEG_COLOR,
+            PIXEL_DARK,
+        )
         self.speed = random.uniform(1.0, 1.8)
+        self.health = ENEMY_HEALTH
 
 
 class Bullet:
-    def __init__(self, x, y, direction_x, direction_y):
+    def __init__(self, x, y, direction_x, direction_y, speed, damage):
         self.x = x
         self.y = y
         self.size = BULLET_SIZE
         self.alive = True
         self.direction_x = direction_x
         self.direction_y = direction_y
+        self.speed = speed
+        self.damage = damage
 
         self.part = turtle.Turtle()
         self.part.shape("square")
@@ -121,8 +215,8 @@ class Bullet:
         self.part.showturtle()
 
     def move(self):
-        self.x += self.direction_x * BULLET_SPEED
-        self.y += self.direction_y * BULLET_SPEED
+        self.x += self.direction_x * self.speed
+        self.y += self.direction_y * self.speed
         self.part.goto(self.x, self.y)
 
     def bounds(self):
@@ -143,20 +237,35 @@ class DanTheManGame:
         self.screen = turtle.Screen()
         self.screen.setup(SCREEN_WIDTH, SCREEN_HEIGHT)
         self.screen.bgcolor(SKY_COLOR)
-        self.screen.title("Dan the Man - 2D Pixel Shooter")
+        self.screen.title("Dan the Man - Military Pixel Shooter")
         self.screen.tracer(0)
 
         self.score = 0
+        self.coins = START_COINS
         self.health = START_HEALTH
         self.game_over = False
         self.running = True
+        self.shop_open = False
+        self.shop_message = ""
         self.tick = 0
         self.keys = set()
         self.enemies = []
         self.bullets = []
         self.background_parts = []
+        self.shot_cooldown_ticks = 0
+
+        self.owned_guns = {"pistol"}
+        self.current_gun = "pistol"
+        self.has_jetpack = False
+        self.max_fuel = MAX_FUEL
+        self.fuel = 0
+        self.owned_costumes = {"soldier"}
+        self.current_costume = "soldier"
+        self.jetpack_visual = None
 
         self.make_background()
+
+        self.player = self.make_player(0, GROUND_Y)
 
         self.status_writer = turtle.Turtle()
         self.status_writer.hideturtle()
@@ -168,20 +277,46 @@ class DanTheManGame:
         self.instructions = turtle.Turtle()
         self.instructions.hideturtle()
         self.instructions.penup()
-        self.instructions.goto(0, SCREEN_HEIGHT / 2 - 60)
+        self.instructions.goto(0, SCREEN_HEIGHT / 2 - 65)
         self.instructions.color(TEXT_COLOR)
         self.instructions.write(
-            "A/D or arrows to move - W/Space to jump - Click to shoot",
+            "A/D move - W/Space jump/jetpack - Click shoot - E shop",
             font=INSTRUCTION_FONT,
             align="center",
         )
 
-        self.player = PixelCharacter(0, GROUND_Y, PLAYER_BODY_COLOR, PLAYER_HEAD_COLOR)
+        self.aim_x = self.player.x + 100
+        self.aim_y = self.player.y + 24
+        self.gun_turtle = turtle.Turtle()
+        self.gun_turtle.shape("square")
+        self.gun_turtle.shapesize(0.3)
+        self.gun_turtle.penup()
+        self.gun_turtle.width(6)
+        self.gun_turtle.showturtle()
+        self.update_gun_visual()
+
+        self.shop_text = turtle.Turtle()
+        self.shop_text.hideturtle()
+        self.shop_text.penup()
+        self.shop_text.goto(0, 0)
+        self.shop_text.color(TEXT_COLOR)
+
         self.bind_controls()
         self.screen.onclick(self.handle_click)
         self.screen.update()
         self.screen.ontimer(self.update, UPDATE_MS)
         self.screen.mainloop()
+
+    def make_player(self, x, y):
+        costume = COSTUMES[self.current_costume]
+        return PixelCharacter(
+            x,
+            y,
+            costume["body"],
+            costume["head"],
+            costume["legs"],
+            costume["vest"],
+        )
 
     def make_background(self):
         self.make_background_square(
@@ -218,7 +353,10 @@ class DanTheManGame:
         self.make_background_square(x + 25, y, 20, 20, CLOUD_COLOR)
 
     def bind_controls(self):
-        keys = ("a", "d", "A", "D", "Left", "Right", "w", "W", "Up", "space")
+        keys = (
+            "a", "d", "A", "D", "Left", "Right", "w", "W", "Up", "space",
+            "e", "E", "0", "1", "2", "3", "4", "5", "6", "7",
+        )
         for key in keys:
             self.screen.onkeypress(self.press_key, key)
             self.screen.onkeyrelease(self.release_key, key)
@@ -227,9 +365,18 @@ class DanTheManGame:
     def press_key(self, key):
         if len(key) == 1:
             key = key.lower()
-        self.keys.add(key)
 
-        if key in JUMP_KEYS and self.player.on_ground:
+        if key == "e":
+            if not self.game_over:
+                self.toggle_shop()
+            return
+
+        if self.shop_open:
+            self.buy_shop_item(key)
+            return
+
+        self.keys.add(key)
+        if key in JUMP_KEYS and not self.has_jetpack and self.player.on_ground:
             self.player.vertical_velocity = JUMP_VELOCITY
             self.player.on_ground = False
 
@@ -238,27 +385,217 @@ class DanTheManGame:
             key = key.lower()
         self.keys.discard(key)
 
+    def toggle_shop(self):
+        self.shop_open = not self.shop_open
+        self.keys.clear()
+        self.shop_message = ""
+
+        if self.shop_open:
+            self.gun_turtle.hideturtle()
+            self.shop_text.showturtle()
+            self.render_shop()
+        else:
+            self.shop_text.hideturtle()
+            self.gun_turtle.showturtle()
+            self.update_gun_visual()
+
+        self.screen.update()
+
+    def render_shop(self):
+        lines = [f"SHOP - Coins: {self.coins}", ""]
+
+        for key, kind, item_id, name, price in SHOP_ITEMS:
+            if kind == "gun":
+                if item_id in self.owned_guns:
+                    status = "EQUIPPED" if self.current_gun == item_id else "Press to equip"
+                    lines.append(f"{key}. {name} - {status}")
+                else:
+                    lines.append(f"{key}. {name} - {price} coins")
+            elif kind == "jetpack":
+                status = "OWNED" if self.has_jetpack else f"{price} coins"
+                lines.append(f"{key}. {name} - {status}")
+            elif kind == "fuel":
+                lines.append(
+                    f"{key}. {name} - {price} coins "
+                    f"(Fuel: {self.fuel}/{self.max_fuel})"
+                )
+            elif kind == "costume":
+                if item_id in self.owned_costumes:
+                    status = (
+                        "EQUIPPED"
+                        if self.current_costume == item_id
+                        else "Press to equip"
+                    )
+                    lines.append(f"{key}. {name} - {status}")
+                else:
+                    lines.append(f"{key}. {name} - {price} coins")
+
+        lines.append("")
+        if self.shop_message:
+            lines.append(self.shop_message)
+        lines.append("0 or E - Close shop")
+
+        self.shop_text.clear()
+        self.shop_text.write("\n".join(lines), font=SHOP_FONT, align="center")
+
+    def buy_shop_item(self, key):
+        if key == "0":
+            self.toggle_shop()
+            return
+
+        for item_key, kind, item_id, name, price in SHOP_ITEMS:
+            if item_key != key:
+                continue
+
+            self.shop_message = ""
+
+            if kind == "gun":
+                if item_id in self.owned_guns:
+                    self.current_gun = item_id
+                elif self.coins >= price:
+                    self.coins -= price
+                    self.owned_guns.add(item_id)
+                    self.current_gun = item_id
+                else:
+                    self.shop_message = "Not enough coins"
+                    self.render_shop()
+                    return
+                self.update_gun_visual()
+
+            elif kind == "jetpack":
+                if self.has_jetpack:
+                    self.shop_message = "Jetpack already owned"
+                elif self.coins >= price:
+                    self.coins -= price
+                    self.has_jetpack = True
+                    self.fuel = self.max_fuel
+                    self.create_jetpack_visual()
+                else:
+                    self.shop_message = "Not enough coins"
+
+            elif kind == "fuel":
+                if not self.has_jetpack:
+                    self.shop_message = "Buy the jetpack first"
+                elif self.coins >= price:
+                    self.coins -= price
+                    self.fuel = self.max_fuel
+                else:
+                    self.shop_message = "Not enough coins"
+
+            elif kind == "costume":
+                if item_id in self.owned_costumes:
+                    self.current_costume = item_id
+                    self.rebuild_player()
+                elif self.coins >= price:
+                    self.coins -= price
+                    self.owned_costumes.add(item_id)
+                    self.current_costume = item_id
+                    self.rebuild_player()
+                else:
+                    self.shop_message = "Not enough coins"
+
+            self.render_shop()
+            self.update_status()
+            return
+
+    def rebuild_player(self):
+        old_player = self.player
+        x = old_player.x
+        y = old_player.y
+        on_ground = old_player.on_ground
+        vertical_velocity = old_player.vertical_velocity
+        old_player.hide()
+
+        self.player = self.make_player(x, y)
+        self.player.on_ground = on_ground
+        self.player.vertical_velocity = vertical_velocity
+
+        if self.has_jetpack:
+            self.create_jetpack_visual()
+        self.update_gun_visual()
+
+    def create_jetpack_visual(self):
+        if self.jetpack_visual is not None:
+            self.jetpack_visual.hideturtle()
+            self.jetpack_visual = None
+
+        if not self.has_jetpack:
+            return
+
+        self.jetpack_visual = turtle.Turtle()
+        self.jetpack_visual.shape("square")
+        self.jetpack_visual.shapesize(10 / 20)
+        self.jetpack_visual.color("#546e7a")
+        self.jetpack_visual.penup()
+        self.jetpack_visual.goto(self.player.x - 14, self.player.y + 18)
+        self.jetpack_visual.showturtle()
+
+    def update_gun_visual(self):
+        if self.game_over or self.shop_open:
+            return
+
+        stats = GUN_STATS[self.current_gun]
+        start_x = self.player.x
+        start_y = self.player.y + 24
+        direction_x = self.aim_x - start_x
+        direction_y = self.aim_y - start_y
+        distance = (direction_x ** 2 + direction_y ** 2) ** 0.5
+
+        if distance == 0:
+            direction_x = 1
+            direction_y = 0
+            distance = 1
+
+        end_x = start_x + direction_x / distance * stats["length"]
+        end_y = start_y + direction_y / distance * stats["length"]
+
+        self.gun_turtle.clear()
+        self.gun_turtle.penup()
+        self.gun_turtle.color(stats["color"])
+        self.gun_turtle.width(6)
+        self.gun_turtle.goto(start_x, start_y)
+        self.gun_turtle.pendown()
+        self.gun_turtle.goto(end_x, end_y)
+        self.gun_turtle.penup()
+
     def handle_click(self, x, y):
         if self.game_over:
             self.restart()
-        else:
-            self.shoot(x, y)
-
-    def shoot(self, x, y):
-        origin_y = self.player.y + 24
-        direction_x = x - self.player.x
-        direction_y = y - origin_y
-        distance = (direction_x ** 2 + direction_y ** 2) ** 0.5
-        if distance == 0:
+            return
+        if self.shop_open:
             return
 
-        bullet = Bullet(
-            self.player.x,
-            origin_y,
-            direction_x / distance,
-            direction_y / distance,
-        )
-        self.bullets.append(bullet)
+        self.aim_x = x
+        self.aim_y = y
+        self.update_gun_visual()
+        self.shoot(x, y)
+
+    def shoot(self, x, y):
+        if self.shot_cooldown_ticks > 0:
+            return
+
+        stats = GUN_STATS[self.current_gun]
+        origin_y = self.player.y + 24
+        base_angle = math.atan2(y - origin_y, x - self.player.x)
+
+        for index in range(stats["pellets"]):
+            if stats["pellets"] == 1:
+                angle = base_angle
+            else:
+                offset = index - (stats["pellets"] - 1) / 2
+                angle = base_angle + offset * stats["spread"]
+
+            bullet = Bullet(
+                self.player.x,
+                origin_y,
+                math.cos(angle),
+                math.sin(angle),
+                stats["speed"],
+                stats["damage"],
+            )
+            self.bullets.append(bullet)
+
+        self.shot_cooldown_ticks = stats["cooldown"]
         self.screen.update()
 
     def spawn_enemy(self):
@@ -281,7 +618,15 @@ class DanTheManGame:
         new_x = max(-limit_x, min(limit_x, new_x))
 
         new_y = self.player.y
-        if not self.player.on_ground:
+        jump_held = any(key in self.keys for key in JUMP_KEYS)
+
+        if self.has_jetpack and jump_held and self.fuel > 0:
+            self.player.on_ground = False
+            self.player.vertical_velocity = JETPACK_THRUST
+            self.fuel = max(0, self.fuel - 1)
+            new_y += self.player.vertical_velocity
+            self.update_status()
+        elif not self.player.on_ground:
             self.player.vertical_velocity -= GRAVITY
             new_y += self.player.vertical_velocity
 
@@ -291,6 +636,9 @@ class DanTheManGame:
                 self.player.on_ground = True
 
         self.player.move_to(new_x, new_y)
+
+        if self.jetpack_visual is not None:
+            self.jetpack_visual.goto(self.player.x - 14, self.player.y + 18)
 
     def move_enemies(self):
         for enemy in self.enemies[:]:
@@ -332,9 +680,14 @@ class DanTheManGame:
 
             if hit_enemy is not None:
                 bullet.hide()
-                hit_enemy.hide()
-                self.enemies.remove(hit_enemy)
-                self.score += 10
+                hit_enemy.health -= bullet.damage
+
+                if hit_enemy.health <= 0:
+                    hit_enemy.hide()
+                    self.enemies.remove(hit_enemy)
+                    self.score += 10
+                    self.coins += COIN_REWARD
+
                 self.update_status()
             else:
                 remaining_bullets.append(bullet)
@@ -345,8 +698,16 @@ class DanTheManGame:
         if not self.running:
             return
 
+        if self.shop_open:
+            self.screen.ontimer(self.update, UPDATE_MS)
+            return
+
         self.tick += 1
+        if self.shot_cooldown_ticks > 0:
+            self.shot_cooldown_ticks -= 1
+
         self.move_player()
+        self.update_gun_visual()
 
         if self.tick % 25 == 0 and len(self.enemies) < MAX_ENEMIES:
             self.spawn_enemy()
@@ -360,16 +721,29 @@ class DanTheManGame:
         self.screen.ontimer(self.update, UPDATE_MS)
 
     def update_status(self):
+        gun_name = GUN_STATS[self.current_gun]["name"]
+        if self.has_jetpack:
+            equipment = f"Gun: {gun_name}  Fuel: {self.fuel}/{self.max_fuel}"
+        else:
+            equipment = f"Gun: {gun_name}  Jetpack: locked"
+
         self.status_writer.clear()
         self.status_writer.write(
-            f"Score: {self.score}  Health: {self.health}",
+            f"Score: {self.score}  Coins: {self.coins}  Health: {self.health}\n"
+            f"{equipment}",
             font=STATUS_FONT,
+            align="left",
         )
 
     def game_over_screen(self):
         self.game_over = True
         self.running = False
+        self.shop_open = False
         self.player.hide()
+        self.gun_turtle.hideturtle()
+
+        if self.jetpack_visual is not None:
+            self.jetpack_visual.hideturtle()
 
         for enemy in self.enemies:
             enemy.hide()
@@ -377,6 +751,7 @@ class DanTheManGame:
             bullet.hide()
         self.enemies = []
         self.bullets = []
+        self.shop_text.hideturtle()
 
         self.game_over_text = turtle.Turtle()
         self.game_over_text.hideturtle()
@@ -395,18 +770,33 @@ class DanTheManGame:
     def restart(self):
         if hasattr(self, "game_over_text"):
             self.game_over_text.hideturtle()
-
+        self.shop_text.hideturtle()
         self.player.hide()
+
+        if self.jetpack_visual is not None:
+            self.jetpack_visual.hideturtle()
+            self.jetpack_visual = None
+
         self.score = 0
         self.health = START_HEALTH
         self.game_over = False
         self.running = True
+        self.shop_open = False
         self.tick = 0
         self.keys.clear()
         self.enemies = []
         self.bullets = []
-        self.player = PixelCharacter(0, GROUND_Y, PLAYER_BODY_COLOR, PLAYER_HEAD_COLOR)
+        self.shot_cooldown_ticks = 0
+        self.fuel = self.max_fuel if self.has_jetpack else 0
 
+        self.player = self.make_player(0, GROUND_Y)
+        if self.has_jetpack:
+            self.create_jetpack_visual()
+
+        self.aim_x = self.player.x + 100
+        self.aim_y = self.player.y + 24
+        self.gun_turtle.showturtle()
+        self.update_gun_visual()
         self.update_status()
         self.screen.update()
         self.screen.ontimer(self.update, UPDATE_MS)
