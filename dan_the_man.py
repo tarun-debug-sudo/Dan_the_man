@@ -1,144 +1,153 @@
-"""
-Dan the Man - A shooting gallery game
-Inspired by classic duck hunt-style games.
-Click on targets before they disappear!
-"""
+"""Dan the Man - a pixel-art shooting gallery game."""
 
-import turtle
 import random
-import time
+import turtle
 
-# Game constants
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 600
-TARGET_SIZE = 40
-TARGET_LIFETIME = 2000  # milliseconds before target disappears
-SPAWN_DELAY = 800  # milliseconds between target spawns
-MAX_TARGETS = 3  # maximum targets on screen at once
+PIXEL_SIZE = 6
+TARGET_RADIUS = 36
+TARGET_LIFETIME = 2000
+SPAWN_DELAY = 800
+MAX_TARGETS = 3
 
-# Colors
-BACKGROUND_COLOR = "darkgreen"
-TARGET_COLORS = ["red", "orange", "purple", "brown", "pink"]
-CROSSHAIR_COLOR = "white"
-SCORE_COLOR = "yellow"
+BACKGROUND_COLOR = "#173f1f"
+TARGET_COLORS = ["#ff4d4d", "#ffb000", "#c77dff", "#ff7b54", "#4dd2ff"]
+PIXEL_DARK = "#202020"
+SCORE_COLOR = "#ffe66d"
+SHOT_COLOR = "#fff275"
+MISS_COLOR = "#6b6b6b"
+RETRO_FONT = ("Courier", 24, "bold")
+
+PIXEL_SPRITE = (
+    "...XXXX...",
+    "..XXXXXX..",
+    ".XXXXXXXX.",
+    ".XX#XX#XX.",
+    ".XXXXXXXX.",
+    ".XXX##XXX.",
+    "..XXXXXX..",
+    "...XXXX...",
+    "..X.XX.X..",
+    ".X..XX..X.",
+)
 
 
-class Target(turtle.Turtle):
-    """A target that pops up on screen."""
-
+class PixelTarget:
     def __init__(self, x, y, color):
-        super().__init__()
-        self.shape("circle")
-        self.color(color)
-        self.shapesize(TARGET_SIZE / 10)
-        self.penup()
-        self.goto(x, y)
-        self.show()
+        self.center_x = x
+        self.center_y = y
         self.hittable = True
+        self.pixels = []
+
+        for row_index, row in enumerate(PIXEL_SPRITE):
+            for column_index, cell in enumerate(row):
+                if cell == ".":
+                    continue
+
+                pixel = turtle.Turtle()
+                pixel.shape("square")
+                pixel.color(PIXEL_DARK if cell == "#" else color)
+                pixel.shapesize(PIXEL_SIZE / 20)
+                pixel.penup()
+                pixel.goto(
+                    x + (column_index - 4.5) * PIXEL_SIZE,
+                    y + (4.5 - row_index) * PIXEL_SIZE,
+                )
+                pixel.show()
+                self.pixels.append(pixel)
+
+    def contains(self, x, y):
+        return (
+            (self.center_x - x) ** 2 + (self.center_y - y) ** 2
+            <= TARGET_RADIUS ** 2
+        )
 
     def hit(self):
-        """Mark target as hit and hide it."""
-        self.hittable = False
         self.hide()
 
     def miss(self):
-        """Mark target as expired and hide it."""
-        self.hittable = False
         self.hide()
+
+    def hide(self):
+        self.hittable = False
+        for pixel in self.pixels:
+            pixel.hideturtle()
 
 
 class DanTheManGame:
     def __init__(self):
-        # Set up the screen
         self.screen = turtle.Screen()
         self.screen.setup(SCREEN_WIDTH, SCREEN_HEIGHT)
         self.screen.bgcolor(BACKGROUND_COLOR)
-        self.screen.title("Dan the Man - Shooting Gallery")
-        self.screen.tracer(0)  # Speed up rendering
+        self.screen.title("Dan the Man - Pixel Shooting Gallery")
+        self.screen.tracer(0)
 
-        # Game state
         self.score = 0
         self.shots_fired = 0
         self.hits = 0
         self.game_over = False
+        self.running = True
         self.targets = []
 
-        # Score display
         self.score_writer = turtle.Turtle()
         self.score_writer.hideturtle()
         self.score_writer.penup()
         self.score_writer.goto(-SCREEN_WIDTH / 2 + 20, SCREEN_HEIGHT / 2 - 40)
         self.score_writer.color(SCORE_COLOR)
-        self.score_writer.write("Score: 0", font=("Arial", 24, "bold"))
+        self.score_writer.write("Score: 0", font=RETRO_FONT)
 
-        # Instructions
         self.instructions = turtle.Turtle()
         self.instructions.hideturtle()
         self.instructions.penup()
         self.instructions.goto(0, -SCREEN_HEIGHT / 2 + 30)
         self.instructions.color("white")
         self.instructions.write(
-            "Click on targets to shoot them!",
-            font=("Arial", 14, "normal"),
-            align="center"
+            "Click the pixel targets to shoot them!",
+            font=("Courier", 14, "bold"),
+            align="center",
         )
 
-        # Crosshair cursor
-        self.crosshair = turtle.Turtle()
-        self.crosshair.hideturtle()
-        self.screen.update()
+        self.shot_marker = turtle.Turtle()
+        self.shot_marker.shape("square")
+        self.shot_marker.penup()
+        self.shot_marker.hideturtle()
 
-        # Bind events
+        self.screen.update()
         self.screen.onclick(self.shoot)
         self.screen.listen()
-
-        # Start spawning targets
-        self.running = True
         self.spawn_target()
-
-        # Start the game loop
         self.screen.mainloop()
 
     def spawn_target(self):
-        """Spawn a new target at a random position."""
         if self.game_over or not self.running:
             return
 
-        # Don't exceed max targets
-        active_targets = [t for t in self.targets if t.hittable]
-        if len(active_targets) >= MAX_TARGETS:
+        self.targets = [target for target in self.targets if target.hittable]
+        if len(self.targets) >= MAX_TARGETS:
             self.screen.ontimer(self.spawn_target, SPAWN_DELAY)
             return
 
-        # Random position (avoid edges and score area)
         x = random.randint(-SCREEN_WIDTH // 2 + 60, SCREEN_WIDTH // 2 - 60)
         y = random.randint(-SCREEN_HEIGHT // 2 + 60, SCREEN_HEIGHT // 2 - 100)
         color = random.choice(TARGET_COLORS)
 
-        target = Target(x, y, color)
+        target = PixelTarget(x, y, color)
         self.targets.append(target)
         self.screen.update()
 
-        # Schedule target to disappear
         self.screen.ontimer(target.miss, TARGET_LIFETIME)
-
-        # Schedule next spawn
         self.screen.ontimer(self.spawn_target, SPAWN_DELAY)
 
     def shoot(self, x, y):
-        """Handle a shot at the given coordinates."""
         if self.game_over:
             return
 
         self.shots_fired += 1
-
-        # Check if any target was hit
         hit_something = False
+
         for target in self.targets:
-            if not target.hittable:
-                continue
-            distance = ((target.xcor() - x) ** 2 + (target.ycor() - y) ** 2) ** 0.5
-            if distance < TARGET_SIZE:
+            if target.hittable and target.contains(x, y):
                 target.hit()
                 self.score += 10
                 self.hits += 1
@@ -146,44 +155,32 @@ class DanTheManGame:
                 self.update_score()
                 break
 
-        # Visual feedback for the shot
         self.show_shot_effect(x, y, hit_something)
         self.screen.update()
 
     def show_shot_effect(self, x, y, hit):
-        """Show a brief visual effect at the shot location."""
-        effect = turtle.Turtle()
-        effect.hideturtle()
-        effect.penup()
-        effect.goto(x, y)
-        effect.color("red" if hit else "gray")
-        effect.dot(20)
+        self.shot_marker.goto(x, y)
+        self.shot_marker.color(SHOT_COLOR if hit else MISS_COLOR)
+        self.shot_marker.shapesize(2 if hit else 1)
+        self.shot_marker.show()
         self.screen.update()
-        time.sleep(0.1)
-        effect.hideturtle()
-        self.screen.update()
+        self.screen.ontimer(self.shot_marker.hideturtle, 120)
 
     def update_score(self):
-        """Update the score display."""
         self.score_writer.clear()
-        self.score_writer.write(
-            f"Score: {self.score}",
-            font=("Arial", 24, "bold")
-        )
+        self.score_writer.write(f"Score: {self.score}", font=RETRO_FONT)
 
     def game_over_screen(self):
-        """Show the game over screen with final stats."""
         self.game_over = True
         self.running = False
 
-        # Hide all targets
         for target in self.targets:
-            target.hideturtle()
+            target.hide()
 
-        # Calculate accuracy
-        accuracy = (self.hits / self.shots_fired * 100) if self.shots_fired > 0 else 0
+        accuracy = (
+            self.hits / self.shots_fired * 100 if self.shots_fired > 0 else 0
+        )
 
-        # Game over text
         self.game_over_text = turtle.Turtle()
         self.game_over_text.hideturtle()
         self.game_over_text.penup()
@@ -195,24 +192,20 @@ class DanTheManGame:
             f"Hits: {self.hits} / {self.shots_fired}\n"
             f"Accuracy: {accuracy:.1f}%\n\n"
             "Click to play again",
-            font=("Arial", 20, "bold"),
-            align="center"
+            font=RETRO_FONT,
+            align="center",
         )
         self.screen.update()
-
-        # Wait for click to restart
         self.screen.onclick(lambda x, y: self.restart())
 
     def restart(self):
-        """Restart the game."""
-        # Clear everything
         for target in self.targets:
-            target.hideturtle()
+            target.hide()
         self.targets = []
-        if hasattr(self, 'game_over_text'):
+
+        if hasattr(self, "game_over_text"):
             self.game_over_text.hideturtle()
 
-        # Reset state
         self.score = 0
         self.shots_fired = 0
         self.hits = 0
@@ -220,10 +213,7 @@ class DanTheManGame:
         self.running = True
         self.update_score()
 
-        # Rebind shoot handler
         self.screen.onclick(self.shoot)
-
-        # Restart spawning
         self.spawn_target()
 
 
