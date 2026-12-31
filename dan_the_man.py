@@ -1,6 +1,8 @@
 """Dan the Man - a side-view 2D military pixel shooter."""
 
+import json
 import math
+import os
 import random
 import turtle
 
@@ -28,6 +30,8 @@ GRENADE_GRAVITY = 0.5
 GRENADE_FUSE = 70
 GRENADE_RADIUS = 80
 
+SAVE_FILE = "dan_the_man_save.json"
+
 SKY_COLOR = "#87ceeb"
 GROUND_COLOR = "#8b5a2b"
 GRASS_COLOR = "#4caf50"
@@ -43,6 +47,16 @@ INSTRUCTION_FONT = ("Courier", 14, "bold")
 SHOP_FONT = ("Courier", 16, "bold")
 GAME_OVER_FONT = ("Courier", 24, "bold")
 JUMP_KEYS = {"w", "Up", "space"}
+
+MENU_BG_COLOR = "#0a0a0a"
+NEON_RED = "#ff1744"
+NEON_RED_DIM = "#b71c1c"
+NEON_TEXT_COLOR = "#ffcdd2"
+MENU_BUTTON_COLOR = "#1a0a0a"
+MENU_BUTTON_HOVER = "#2d0a0a"
+MENU_FONT = ("Courier", 36, "bold")
+MENU_SUB_FONT = ("Courier", 18, "bold")
+MENU_BUTTON_FONT = ("Courier", 20, "bold")
 
 GUN_STATS = {
     "pistol": {
@@ -353,6 +367,66 @@ class Grenade:
         self.part.hideturtle()
 
 
+class MenuButton:
+    def __init__(self, game, x, y, width, height, text, action, base_color=MENU_BUTTON_COLOR):
+        self.game = game
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.text = text
+        self.action = action
+        self.base_color = base_color
+        self.hover_color = MENU_BUTTON_HOVER
+        self.is_hovered = False
+
+        self.border = turtle.Turtle()
+        self.border.shape("square")
+        self.border.shapesize((width + 8) / 20, (height + 8) / 20)
+        self.border.color(NEON_RED)
+        self.border.penup()
+        self.border.goto(x, y)
+        self.border.showturtle()
+
+        self.rect = turtle.Turtle()
+        self.rect.shape("square")
+        self.rect.shapesize(width / 20, height / 20)
+        self.rect.color(base_color)
+        self.rect.penup()
+        self.rect.goto(x, y)
+        self.rect.showturtle()
+
+        self.label = turtle.Turtle()
+        self.label.hideturtle()
+        self.label.penup()
+        self.label.goto(x, y)
+        self.label.color(NEON_TEXT_COLOR)
+        self.label.write(text, font=MENU_BUTTON_FONT, align="center")
+        self.label.showturtle()
+
+    def contains(self, x, y):
+        return (
+            self.x - self.width / 2 <= x <= self.x + self.width / 2
+            and self.y - self.height / 2 <= y <= self.y + self.height / 2
+        )
+
+    def set_hover(self, hovered):
+        if self.is_hovered != hovered:
+            self.is_hovered = hovered
+            self.rect.color(self.hover_color if hovered else self.base_color)
+            self.game.screen.update()
+
+    def hide(self):
+        self.rect.hideturtle()
+        self.border.hideturtle()
+        self.label.hideturtle()
+
+    def show(self):
+        self.rect.showturtle()
+        self.border.showturtle()
+        self.label.showturtle()
+
+
 class DanTheManGame:
     def __init__(self):
         self.screen = turtle.Screen()
@@ -386,6 +460,9 @@ class DanTheManGame:
         self.current_costume = "soldier"
         self.jetpack_visual = None
 
+        self.menu_buttons = []
+        self.menu_elements = []
+
         self.make_background()
         self.make_platforms()
 
@@ -398,17 +475,13 @@ class DanTheManGame:
         self.status_writer.goto(-SCREEN_WIDTH / 2 + 20, SCREEN_HEIGHT / 2 - 30)
         self.status_writer.color(TEXT_COLOR)
         self.update_status()
+        self.status_writer.hideturtle()
 
         self.instructions = turtle.Turtle()
         self.instructions.hideturtle()
         self.instructions.penup()
         self.instructions.goto(0, SCREEN_HEIGHT / 2 - 65)
         self.instructions.color(TEXT_COLOR)
-        self.instructions.write(
-            "A/D move - W/Space jump/jetpack - Click aim/shoot - E shop",
-            font=INSTRUCTION_FONT,
-            align="center",
-        )
 
         self.aim_x = self.player.x + 100
         self.aim_y = self.player.y + 24
@@ -425,30 +498,150 @@ class DanTheManGame:
         self.shop_text.goto(0, 0)
         self.shop_text.color(TEXT_COLOR)
 
-        self.start_button_bounds = (-90, 90, -35, 35)
-        self.start_button = turtle.Turtle()
-        self.start_button.shape("square")
-        self.start_button.shapesize(180 / 20, 70 / 20)
-        self.start_button.color("#2e7d32")
-        self.start_button.penup()
-        self.start_button.goto(0, 0)
-        self.start_button.showturtle()
-
-        self.start_text = turtle.Turtle()
-        self.start_text.hideturtle()
-        self.start_text.penup()
-        self.start_text.goto(0, 0)
-        self.start_text.color("#ffffff")
-        self.start_text.write(
-            "START\nClick to play",
-            font=GAME_OVER_FONT,
-            align="center",
-        )
+        self.show_menu()
 
         self.bind_controls()
         self.screen.onclick(self.handle_click)
+        self.screen.onmove(self.handle_mouse_move)
         self.screen.update()
         self.screen.mainloop()
+
+    def show_menu(self):
+        self.screen.bgcolor(MENU_BG_COLOR)
+
+        for part in self.background_parts:
+            part.hideturtle()
+        for platform in self.platforms:
+            for part in platform.parts:
+                part.hideturtle()
+        self.player.hide()
+
+        title = turtle.Turtle()
+        title.hideturtle()
+        title.penup()
+        title.goto(0, SCREEN_HEIGHT / 2 - 100)
+        title.color(NEON_RED)
+        title.write("DAN THE MAN", font=MENU_FONT, align="center")
+        self.menu_elements.append(title)
+
+        play_button = MenuButton(
+            self, 0, 50, 300, 80, "CLICK TO PLAY", self.start_game
+        )
+        self.menu_buttons.append(play_button)
+
+        press_enter = turtle.Turtle()
+        press_enter.hideturtle()
+        press_enter.penup()
+        press_enter.goto(0, -30)
+        press_enter.color(NEON_RED_DIM)
+        press_enter.write("PRESS ENTER", font=MENU_SUB_FONT, align="center")
+        self.menu_elements.append(press_enter)
+
+        shop_button = MenuButton(
+            self, -120, -120, 140, 50, "SHOP", self.menu_open_shop
+        )
+        save_button = MenuButton(
+            self, 0, -120, 140, 50, "SAVE", self.save_game
+        )
+        load_button = MenuButton(
+            self, 120, -120, 140, 50, "LOAD", self.load_game
+        )
+        self.menu_buttons.extend([shop_button, save_button, load_button])
+
+        self.menu_status = turtle.Turtle()
+        self.menu_status.hideturtle()
+        self.menu_status.penup()
+        self.menu_status.goto(0, -200)
+        self.menu_status.color(NEON_TEXT_COLOR)
+        self.menu_elements.append(self.menu_status)
+
+        for element in self.menu_elements:
+            element.showturtle()
+        for button in self.menu_buttons:
+            button.show()
+
+        self.screen.update()
+
+    def hide_menu(self):
+        for element in self.menu_elements:
+            element.hideturtle()
+        for button in self.menu_buttons:
+            button.hide()
+
+    def menu_open_shop(self):
+        self.hide_menu()
+        self.screen.bgcolor(SKY_COLOR)
+        for part in self.background_parts:
+            part.showturtle()
+        for platform in self.platforms:
+            for part in platform.parts:
+                part.showturtle()
+        for part in self.player.parts:
+            part.showturtle()
+        self.started = True
+        self.running = False
+        self.shop_open = True
+        self.gun_turtle.hideturtle()
+        self.shop_text.showturtle()
+        self.render_shop()
+        self.status_writer.showturtle()
+        self.screen.update()
+
+    def menu_close_shop(self):
+        self.shop_open = False
+        self.shop_text.hideturtle()
+        self.started = False
+        self.running = False
+        self.show_menu()
+
+    def save_game(self):
+        data = {
+            "coins": self.coins,
+            "owned_guns": list(self.owned_guns),
+            "current_gun": self.current_gun,
+            "has_jetpack": self.has_jetpack,
+            "fuel": self.fuel,
+            "max_fuel": self.max_fuel,
+            "owned_costumes": list(self.owned_costumes),
+            "current_costume": self.current_costume,
+        }
+        try:
+            with open(SAVE_FILE, "w") as f:
+                json.dump(data, f, indent=2)
+            self.menu_status.clear()
+            self.menu_status.write("Game saved!", font=MENU_SUB_FONT, align="center")
+        except Exception as e:
+            self.menu_status.clear()
+            self.menu_status.write(f"Save failed: {e}", font=MENU_SUB_FONT, align="center")
+        self.screen.update()
+
+    def load_game(self):
+        if not os.path.exists(SAVE_FILE):
+            self.menu_status.clear()
+            self.menu_status.write("No save file found!", font=MENU_SUB_FONT, align="center")
+            self.screen.update()
+            return
+
+        try:
+            with open(SAVE_FILE, "r") as f:
+                data = json.load(f)
+
+            self.coins = data.get("coins", START_COINS)
+            self.owned_guns = set(data.get("owned_guns", ["pistol"]))
+            self.current_gun = data.get("current_gun", "pistol")
+            self.has_jetpack = data.get("has_jetpack", False)
+            self.fuel = data.get("fuel", 0)
+            self.max_fuel = data.get("max_fuel", MAX_FUEL)
+            self.owned_costumes = set(data.get("owned_costumes", ["soldier"]))
+            self.current_costume = data.get("current_costume", "soldier")
+
+            self.menu_status.clear()
+            self.menu_status.write("Game loaded!", font=MENU_SUB_FONT, align="center")
+            self.update_status()
+        except Exception as e:
+            self.menu_status.clear()
+            self.menu_status.write(f"Load failed: {e}", font=MENU_SUB_FONT, align="center")
+        self.screen.update()
 
     def make_player(self, x, y):
         costume = COSTUMES[self.current_costume]
@@ -513,6 +706,7 @@ class DanTheManGame:
         keys = (
             "a", "d", "A", "D", "Left", "Right", "w", "W", "Up", "space",
             "e", "E", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+            "Return",
         )
         for key in keys:
             self.screen.onkeypress(lambda key=key: self.press_key(key), key)
@@ -524,15 +718,21 @@ class DanTheManGame:
             key = key.lower()
 
         if not self.started:
+            if key == "Return":
+                self.start_game()
             return
 
         if key == "e":
             if not self.game_over:
-                self.toggle_shop()
+                if self.shop_open and not self.running:
+                    self.menu_close_shop()
+                else:
+                    self.toggle_shop()
             return
 
         if self.shop_open:
-            self.buy_shop_item(key)
+            if self.running:
+                self.buy_shop_item(key)
             return
 
         self.keys.add(key)
@@ -546,26 +746,48 @@ class DanTheManGame:
         self.keys.discard(key)
 
     def start_game(self):
+        self.hide_menu()
+        self.screen.bgcolor(SKY_COLOR)
+        for part in self.background_parts:
+            part.showturtle()
+        for platform in self.platforms:
+            for part in platform.parts:
+                part.showturtle()
+        for part in self.player.parts:
+            part.showturtle()
         self.started = True
         self.running = True
-        self.start_button.hideturtle()
-        self.start_text.hideturtle()
+        self.status_writer.showturtle()
+        self.instructions.showturtle()
+        self.instructions.write(
+            "A/D move - W/Space jump/jetpack - Click aim/shoot - E shop",
+            font=INSTRUCTION_FONT,
+            align="center",
+        )
         self.gun_turtle.showturtle()
         self.update_gun_visual()
         self.screen.ontimer(self.update, UPDATE_MS)
         self.screen.update()
 
+    def handle_mouse_move(self, x, y):
+        if not self.started:
+            for button in self.menu_buttons:
+                button.set_hover(button.contains(x, y))
+
     def handle_click(self, x, y):
         if not self.started:
-            left, right, bottom, top = self.start_button_bounds
-            if left <= x <= right and bottom <= y <= top:
-                self.start_game()
+            for button in self.menu_buttons:
+                if button.contains(x, y):
+                    button.action()
+                    return
             return
 
         if self.game_over:
             self.restart()
             return
         if self.shop_open:
+            if not self.running:
+                return
             return
 
         self.aim_x = x
@@ -621,7 +843,10 @@ class DanTheManGame:
         lines.append("")
         if self.shop_message:
             lines.append(self.shop_message)
-        lines.append("E - Close shop")
+        if self.running:
+            lines.append("E - Close shop")
+        else:
+            lines.append("E - Back to menu")
 
         self.shop_text.clear()
         self.shop_text.write("\n".join(lines), font=SHOP_FONT, align="center")
@@ -1008,6 +1233,8 @@ class DanTheManGame:
         self.bullets = []
         self.grenades = []
         self.shop_text.hideturtle()
+        self.status_writer.hideturtle()
+        self.instructions.hideturtle()
 
         self.game_over_text = turtle.Turtle()
         self.game_over_text.hideturtle()
@@ -1054,6 +1281,8 @@ class DanTheManGame:
         self.aim_x = self.player.x + 100
         self.aim_y = self.player.y + 24
         self.gun_turtle.showturtle()
+        self.status_writer.showturtle()
+        self.instructions.showturtle()
         self.update_gun_visual()
         self.update_status()
         self.screen.update()
