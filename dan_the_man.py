@@ -93,10 +93,10 @@ class DanTheManGame:
         self.screen.listen()
 
         # Start spawning targets
+        self.running = True
         self.spawn_target()
 
         # Start the game loop
-        self.running = True
         self.screen.mainloop()
 
     def spawn_target(self):
