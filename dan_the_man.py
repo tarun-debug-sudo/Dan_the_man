@@ -1,4 +1,4 @@
-"""Dan the Man - a Mini Militia-style pixel shooter."""
+"""Dan the Man - a side-view 2D pixel shooter."""
 
 import random
 import turtle
@@ -6,62 +6,89 @@ import turtle
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 600
 UPDATE_MS = 40
-PLAYER_SIZE = 24
-ENEMY_SIZE = 20
+GROUND_HEIGHT = 80
+GRASS_HEIGHT = 16
+GROUND_Y = -SCREEN_HEIGHT / 2 + GROUND_HEIGHT + GRASS_HEIGHT
+CHARACTER_WIDTH = 24
+CHARACTER_HEIGHT = 44
 BULLET_SIZE = 8
 PLAYER_SPEED = 4
 BULLET_SPEED = 12
+JUMP_VELOCITY = 12
+GRAVITY = 0.6
 MAX_ENEMIES = 6
 START_HEALTH = 100
 ENEMY_DAMAGE = 20
 
-BACKGROUND_COLOR = "#101820"
-PLAYER_COLOR = "#4dd2ff"
-ENEMY_COLOR = "#ff4d4d"
-BULLET_COLOR = "#ffe66d"
-PIXEL_DARK = "#202020"
-TEXT_COLOR = "#ffffff"
+SKY_COLOR = "#87ceeb"
+GROUND_COLOR = "#8b5a2b"
+GRASS_COLOR = "#4caf50"
+CLOUD_COLOR = "#ffffff"
+PLAYER_BODY_COLOR = "#2196f3"
+PLAYER_HEAD_COLOR = "#ffcc99"
+ENEMY_BODY_COLOR = "#f44336"
+ENEMY_HEAD_COLOR = "#ff8a80"
+CHARACTER_LEG_COLOR = "#263238"
+BULLET_COLOR = "#ffeb3b"
+TEXT_COLOR = "#102030"
 STATUS_FONT = ("Courier", 20, "bold")
 INSTRUCTION_FONT = ("Courier", 14, "bold")
 GAME_OVER_FONT = ("Courier", 24, "bold")
+JUMP_KEYS = {"w", "Up", "space"}
 
 
-class BlockActor:
-    def __init__(self, x, y, size, color, accent_color=None):
+def rectangles_overlap(first, second):
+    first_left, first_right, first_bottom, first_top = first.bounds()
+    second_left, second_right, second_bottom, second_top = second.bounds()
+    return (
+        first_left < second_right
+        and first_right > second_left
+        and first_bottom < second_top
+        and first_top > second_bottom
+    )
+
+
+class PixelCharacter:
+    width = CHARACTER_WIDTH
+    height = CHARACTER_HEIGHT
+
+    def __init__(self, x, feet_y, body_color, head_color):
         self.x = x
-        self.y = y
-        self.size = size
+        self.y = feet_y
         self.alive = True
+        self.on_ground = True
+        self.vertical_velocity = 0
         self.parts = []
+        self.offsets = []
 
-        self.body = self.make_square(x, y, size, color)
-        self.parts.append(self.body)
+        self.make_part(-6, 4, 8, CHARACTER_LEG_COLOR)
+        self.make_part(6, 4, 8, CHARACTER_LEG_COLOR)
+        self.make_part(0, 18, 20, body_color)
+        self.make_part(0, 36, 16, head_color)
 
-        self.accent = None
-        if accent_color is not None:
-            self.accent = self.make_square(x, y, size // 2, accent_color)
-            self.parts.append(self.accent)
-
-    def make_square(self, x, y, size, color):
+    def make_part(self, offset_x, offset_y, size, color):
         part = turtle.Turtle()
         part.shape("square")
         part.shapesize(size / 20)
         part.color(color)
         part.penup()
-        part.goto(x, y)
+        part.goto(self.x + offset_x, self.y + offset_y)
         part.showturtle()
-        return part
+        self.parts.append(part)
+        self.offsets.append((offset_x, offset_y))
 
-    def move_to(self, x, y):
+    def move_to(self, x, feet_y):
         self.x = x
-        self.y = y
-        for part in self.parts:
-            part.goto(x, y)
+        self.y = feet_y
+        for part, (offset_x, offset_y) in zip(self.parts, self.offsets):
+            part.goto(x + offset_x, feet_y + offset_y)
 
-    def overlaps(self, other):
+    def bounds(self):
         return (
-            abs(self.x - other.x) <= (self.size + other.size) / 2
-            and abs(self.y - other.y) <= (self.size + other.size) / 2
+            self.x - self.width / 2,
+            self.x + self.width / 2,
+            self.y,
+            self.y + self.height,
         )
 
     def hide(self):
@@ -70,31 +97,53 @@ class BlockActor:
             part.hideturtle()
 
 
-class Bullet(BlockActor):
+class Enemy(PixelCharacter):
+    def __init__(self, x, feet_y):
+        super().__init__(x, feet_y, ENEMY_BODY_COLOR, ENEMY_HEAD_COLOR)
+        self.speed = random.uniform(1.0, 1.8)
+
+
+class Bullet:
     def __init__(self, x, y, direction_x, direction_y):
-        super().__init__(x, y, BULLET_SIZE, BULLET_COLOR)
+        self.x = x
+        self.y = y
+        self.size = BULLET_SIZE
+        self.alive = True
         self.direction_x = direction_x
         self.direction_y = direction_y
 
+        self.part = turtle.Turtle()
+        self.part.shape("square")
+        self.part.shapesize(self.size / 20)
+        self.part.color(BULLET_COLOR)
+        self.part.penup()
+        self.part.goto(x, y)
+        self.part.showturtle()
+
     def move(self):
-        self.move_to(
-            self.x + self.direction_x * BULLET_SPEED,
-            self.y + self.direction_y * BULLET_SPEED,
+        self.x += self.direction_x * BULLET_SPEED
+        self.y += self.direction_y * BULLET_SPEED
+        self.part.goto(self.x, self.y)
+
+    def bounds(self):
+        return (
+            self.x - self.size / 2,
+            self.x + self.size / 2,
+            self.y - self.size / 2,
+            self.y + self.size / 2,
         )
 
-
-class Enemy(BlockActor):
-    def __init__(self, x, y):
-        super().__init__(x, y, ENEMY_SIZE, ENEMY_COLOR, PIXEL_DARK)
-        self.speed = random.uniform(1.2, 2.2)
+    def hide(self):
+        self.alive = False
+        self.part.hideturtle()
 
 
 class DanTheManGame:
     def __init__(self):
         self.screen = turtle.Screen()
         self.screen.setup(SCREEN_WIDTH, SCREEN_HEIGHT)
-        self.screen.bgcolor(BACKGROUND_COLOR)
-        self.screen.title("Dan the Man - Pixel Shooter")
+        self.screen.bgcolor(SKY_COLOR)
+        self.screen.title("Dan the Man - 2D Pixel Shooter")
         self.screen.tracer(0)
 
         self.score = 0
@@ -105,6 +154,9 @@ class DanTheManGame:
         self.keys = set()
         self.enemies = []
         self.bullets = []
+        self.background_parts = []
+
+        self.make_background()
 
         self.status_writer = turtle.Turtle()
         self.status_writer.hideturtle()
@@ -116,31 +168,74 @@ class DanTheManGame:
         self.instructions = turtle.Turtle()
         self.instructions.hideturtle()
         self.instructions.penup()
-        self.instructions.goto(0, -SCREEN_HEIGHT / 2 + 25)
+        self.instructions.goto(0, SCREEN_HEIGHT / 2 - 60)
         self.instructions.color(TEXT_COLOR)
         self.instructions.write(
-            "WASD / arrow keys to move - Click to shoot",
+            "A/D or arrows to move - W/Space to jump - Click to shoot",
             font=INSTRUCTION_FONT,
             align="center",
         )
 
-        self.player = BlockActor(0, 0, PLAYER_SIZE, PLAYER_COLOR, PIXEL_DARK)
+        self.player = PixelCharacter(0, GROUND_Y, PLAYER_BODY_COLOR, PLAYER_HEAD_COLOR)
         self.bind_controls()
         self.screen.onclick(self.handle_click)
         self.screen.update()
         self.screen.ontimer(self.update, UPDATE_MS)
         self.screen.mainloop()
 
+    def make_background(self):
+        self.make_background_square(
+            0,
+            -SCREEN_HEIGHT / 2 + GROUND_HEIGHT / 2,
+            SCREEN_WIDTH,
+            GROUND_HEIGHT,
+            GROUND_COLOR,
+        )
+        self.make_background_square(
+            0,
+            -SCREEN_HEIGHT / 2 + GROUND_HEIGHT + GRASS_HEIGHT / 2,
+            SCREEN_WIDTH,
+            GRASS_HEIGHT,
+            GRASS_COLOR,
+        )
+        self.make_cloud(-250, 140)
+        self.make_cloud(0, 180)
+        self.make_cloud(250, 120)
+
+    def make_background_square(self, x, y, width, height, color):
+        part = turtle.Turtle()
+        part.shape("square")
+        part.shapesize(width / 20, height / 20)
+        part.color(color)
+        part.penup()
+        part.goto(x, y)
+        part.showturtle()
+        self.background_parts.append(part)
+
+    def make_cloud(self, x, y):
+        self.make_background_square(x - 20, y, 20, 20, CLOUD_COLOR)
+        self.make_background_square(x, y + 10, 30, 20, CLOUD_COLOR)
+        self.make_background_square(x + 25, y, 20, 20, CLOUD_COLOR)
+
     def bind_controls(self):
-        for key in ("w", "a", "s", "d", "Up", "Down", "Left", "Right"):
+        keys = ("a", "d", "A", "D", "Left", "Right", "w", "W", "Up", "space")
+        for key in keys:
             self.screen.onkeypress(self.press_key, key)
             self.screen.onkeyrelease(self.release_key, key)
         self.screen.listen()
 
     def press_key(self, key):
+        if len(key) == 1:
+            key = key.lower()
         self.keys.add(key)
 
+        if key in JUMP_KEYS and self.player.on_ground:
+            self.player.vertical_velocity = JUMP_VELOCITY
+            self.player.on_ground = False
+
     def release_key(self, key):
+        if len(key) == 1:
+            key = key.lower()
         self.keys.discard(key)
 
     def handle_click(self, x, y):
@@ -150,15 +245,16 @@ class DanTheManGame:
             self.shoot(x, y)
 
     def shoot(self, x, y):
+        origin_y = self.player.y + 24
         direction_x = x - self.player.x
-        direction_y = y - self.player.y
+        direction_y = y - origin_y
         distance = (direction_x ** 2 + direction_y ** 2) ** 0.5
         if distance == 0:
             return
 
         bullet = Bullet(
             self.player.x,
-            self.player.y,
+            origin_y,
             direction_x / distance,
             direction_y / distance,
         )
@@ -166,63 +262,44 @@ class DanTheManGame:
         self.screen.update()
 
     def spawn_enemy(self):
-        margin = 30
-        side = random.choice(("left", "right", "top", "bottom"))
-
+        side = random.choice(("left", "right"))
         if side == "left":
-            x = -SCREEN_WIDTH / 2 + margin
-            y = random.randint(-SCREEN_HEIGHT / 2 + margin, SCREEN_HEIGHT / 2 - margin)
-        elif side == "right":
-            x = SCREEN_WIDTH / 2 - margin
-            y = random.randint(-SCREEN_HEIGHT / 2 + margin, SCREEN_HEIGHT / 2 - margin)
-        elif side == "top":
-            x = random.randint(-SCREEN_WIDTH / 2 + margin, SCREEN_WIDTH / 2 - margin)
-            y = SCREEN_HEIGHT / 2 - margin
+            x = -SCREEN_WIDTH / 2 + 30
         else:
-            x = random.randint(-SCREEN_WIDTH / 2 + margin, SCREEN_WIDTH / 2 - margin)
-            y = -SCREEN_HEIGHT / 2 + margin
-
-        self.enemies.append(Enemy(x, y))
+            x = SCREEN_WIDTH / 2 - 30
+        self.enemies.append(Enemy(x, GROUND_Y))
 
     def move_player(self):
         direction_x = 0
-        direction_y = 0
-
         if "a" in self.keys or "Left" in self.keys:
             direction_x -= 1
         if "d" in self.keys or "Right" in self.keys:
             direction_x += 1
-        if "s" in self.keys or "Down" in self.keys:
-            direction_y -= 1
-        if "w" in self.keys or "Up" in self.keys:
-            direction_y += 1
 
-        if direction_x == 0 and direction_y == 0:
-            return
-
-        length = (direction_x ** 2 + direction_y ** 2) ** 0.5
-        new_x = self.player.x + direction_x / length * PLAYER_SPEED
-        new_y = self.player.y + direction_y / length * PLAYER_SPEED
-
-        limit_x = SCREEN_WIDTH / 2 - PLAYER_SIZE / 2 - 4
-        limit_y = SCREEN_HEIGHT / 2 - PLAYER_SIZE / 2 - 4
+        new_x = self.player.x + direction_x * PLAYER_SPEED
+        limit_x = SCREEN_WIDTH / 2 - self.player.width / 2
         new_x = max(-limit_x, min(limit_x, new_x))
-        new_y = max(-limit_y, min(limit_y, new_y))
+
+        new_y = self.player.y
+        if not self.player.on_ground:
+            self.player.vertical_velocity -= GRAVITY
+            new_y += self.player.vertical_velocity
+
+            if new_y <= GROUND_Y:
+                new_y = GROUND_Y
+                self.player.vertical_velocity = 0
+                self.player.on_ground = True
+
         self.player.move_to(new_x, new_y)
 
     def move_enemies(self):
         for enemy in self.enemies[:]:
-            direction_x = self.player.x - enemy.x
-            direction_y = self.player.y - enemy.y
-            distance = (direction_x ** 2 + direction_y ** 2) ** 0.5
+            difference = self.player.x - enemy.x
+            if abs(difference) > 2:
+                direction = 1 if difference > 0 else -1
+                enemy.move_to(enemy.x + direction * enemy.speed, GROUND_Y)
 
-            if distance > 0:
-                enemy.move_to(
-                    enemy.x + direction_x / distance * enemy.speed,
-                    enemy.y + direction_y / distance * enemy.speed,
-                )
-
-            if enemy.overlaps(self.player):
+            if rectangles_overlap(enemy, self.player):
                 enemy.hide()
                 self.enemies.remove(enemy)
                 self.health = max(0, self.health - ENEMY_DAMAGE)
@@ -241,6 +318,7 @@ class DanTheManGame:
             outside = (
                 abs(bullet.x) > SCREEN_WIDTH / 2 + 20
                 or abs(bullet.y) > SCREEN_HEIGHT / 2 + 20
+                or bullet.y < GROUND_Y
             )
             if outside:
                 bullet.hide()
@@ -248,7 +326,7 @@ class DanTheManGame:
 
             hit_enemy = None
             for enemy in self.enemies:
-                if enemy.alive and bullet.overlaps(enemy):
+                if enemy.alive and rectangles_overlap(bullet, enemy):
                     hit_enemy = enemy
                     break
 
@@ -327,7 +405,7 @@ class DanTheManGame:
         self.keys.clear()
         self.enemies = []
         self.bullets = []
-        self.player = BlockActor(0, 0, PLAYER_SIZE, PLAYER_COLOR, PIXEL_DARK)
+        self.player = PixelCharacter(0, GROUND_Y, PLAYER_BODY_COLOR, PLAYER_HEAD_COLOR)
 
         self.update_status()
         self.screen.update()
