@@ -54,7 +54,7 @@ class PixelTarget:
                     x + (column_index - 4.5) * PIXEL_SIZE,
                     y + (4.5 - row_index) * PIXEL_SIZE,
                 )
-                pixel.show()
+                pixel.showturtle()
                 self.pixels.append(pixel)
 
     def contains(self, x, y):
@@ -162,7 +162,7 @@ class DanTheManGame:
         self.shot_marker.goto(x, y)
         self.shot_marker.color(SHOT_COLOR if hit else MISS_COLOR)
         self.shot_marker.shapesize(2 if hit else 1)
-        self.shot_marker.show()
+        self.shot_marker.showturtle()
         self.screen.update()
         self.screen.ontimer(self.shot_marker.hideturtle, 120)
 
